@@ -297,6 +297,8 @@ fork(void)
 
   release(&np->lock);
 
+  np->trace_mask = p->trace_mask;  // 父进程的trace_mask传递给子进程
+
   return pid;
 }
 

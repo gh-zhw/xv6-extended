@@ -7,8 +7,14 @@ int
 main(int argc, char *argv[])
 {
   int i;
+  /*
+    #define MAXARG       32  // max exec arguments
+  */
   char *nargv[MAXARG];
 
+  /*
+    trace [1 << SYSCALL_NUM] 
+  */
   if(argc < 3 || (argv[1][0] < '0' || argv[1][0] > '9')){
     fprintf(2, "Usage: %s mask command\n", argv[0]);
     exit(1);

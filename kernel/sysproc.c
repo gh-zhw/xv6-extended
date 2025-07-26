@@ -95,3 +95,16 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+uint64
+sys_trace(void)
+{
+  uint64 mask;
+  // 获取系统调用参数
+  if(argint(0, &mask) < 0)
+    return -1;
+  // 设置调用进程的trace_mask
+  myproc()->trace_mask = mask;
+
+  return 0;
+}
