@@ -6,6 +6,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "sysinfo.h"
 
 uint64
 sys_exit(void)
@@ -99,12 +100,33 @@ sys_uptime(void)
 uint64
 sys_trace(void)
 {
-  uint64 mask;
+  int mask;
   // 获取系统调用参数
   if(argint(0, &mask) < 0)
     return -1;
   // 设置调用进程的trace_mask
   myproc()->trace_mask = mask;
+
+  return 0;
+}
+
+uint64
+sys_sysinfo(void)
+{
+  struct proc *p = myproc();
+  struct sysinfo info;
+  uint64 addr;  // user pointer to struct sysinfo
+
+  if(argaddr(0, &addr) < 0)
+    return -1;
+  // 获取空闲字节数
+  info.freemem = freeBytes();
+  // 获取进程数
+  info.nproc = nproc();
+
+  // 将sysinfo复制回用户空间
+  if(copyout(p->pagetable, addr, (char *)&info, sizeof(info)) < 0)
+    return -1;
 
   return 0;
 }

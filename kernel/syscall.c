@@ -105,6 +105,7 @@ extern uint64 sys_wait(void);
 extern uint64 sys_write(void);
 extern uint64 sys_uptime(void);
 extern uint64 sys_trace(void);  // 全局声明sys_trace系统调用处理函数
+extern uint64 sys_sysinfo(void);  // 全局声明sys_sysinfo系统调用处理函数
 
 static uint64 (*syscalls[])(void) = {
 [SYS_fork]    sys_fork,
@@ -129,6 +130,7 @@ static uint64 (*syscalls[])(void) = {
 [SYS_mkdir]   sys_mkdir,
 [SYS_close]   sys_close,
 [SYS_trace]   sys_trace,  // 绑定系统调用号和处理函数
+[SYS_sysinfo] sys_sysinfo,
 };
 
 static char *syscalls_name[] = {
@@ -154,6 +156,7 @@ static char *syscalls_name[] = {
   [SYS_mkdir]   "mkdir",
   [SYS_close]   "close",
   [SYS_trace]   "trace",
+  [SYS_sysinfo] "sysinfo",
   };
 
 void
@@ -171,7 +174,7 @@ syscall(void)
 
     // trace逻辑: 系统调用是否与追踪掩码匹配
     if ((1 << num) & p->trace_mask)
-      printf("%d: syscall %s -> %d", p->pid, syscalls_name[num], p->trapframe->a0);
+      printf("%d: syscall %s -> %d\n", p->pid, syscalls_name[num], p->trapframe->a0);
   } else {
     printf("%d %s: unknown sys call %d\n",
             p->pid, p->name, num);
