@@ -440,3 +440,37 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
     return -1;
   }
 }
+
+void
+pgprint(pagetable_t pagetable, int level)
+{
+  if (level < 1 || level > 3) return;
+
+  for(int i = 0; i < 512; i++){
+    // this PTE points to a lower-level page table.
+    pte_t pte = pagetable[i];
+    uint64 child = PTE2PA(pte);
+    // Only print valid PTE
+    if (pte & PTE_V) {
+      if (level == 1) {
+        printf("..");
+      } else if (level == 2) {
+        printf(".. ..");
+      } else if (level == 3) {
+        printf(".. .. ..");
+      }
+      printf("%d: pte %p pa %p\n", i, pte, child);
+      // Recursively print until leaf
+      if ((pte & (PTE_R|PTE_W|PTE_X)) == 0) {
+        pgprint((pagetable_t)child, level + 1);
+      }
+    }
+  }
+}
+
+void
+vmprint(pagetable_t pagetable)
+{
+  printf("page table %p\n", pagetable);
+  pgprint(pagetable, 1);
+}
