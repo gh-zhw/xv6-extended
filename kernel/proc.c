@@ -236,6 +236,23 @@ proc_freekernelpt(pagetable_t kpagetable)
   kfree((void*)kpagetable);
 }
 
+// Copy user space mapping to process's kernel page table.
+void
+copyuvmmap(pagetable_t pagetable, pagetable_t kernelpt, uint64 oldsz, uint64 newsz)
+{
+  pte_t *pte_from, *pte_to;
+  oldsz = PGROUNDUP(oldsz);
+  for (uint64 i = oldsz; i < newsz; i += PGSIZE){
+    if((pte_from = walk(pagetable, i, 0)) == 0)
+      panic("u2kvmcopy: src pte does not exist");
+    if((pte_to = walk(kernelpt, i, 1)) == 0)
+      panic("u2kvmcopy: pte walk failed");
+    uint64 pa = PTE2PA(*pte_from);
+    uint flags = (PTE_FLAGS(*pte_from)) & (~PTE_U);
+    *pte_to = PA2PTE(pa) | flags;
+  }
+}
+
 // a user program that calls exec("/init")
 // od -t xC initcode
 uchar initcode[] = {
@@ -262,6 +279,8 @@ userinit(void)
   uvminit(p->pagetable, initcode, sizeof(initcode));
   p->sz = PGSIZE;
 
+  copyuvmmap(p->pagetable, p->kpagetable, 0, p->sz);
+
   // prepare for the very first "return" from kernel to user.
   p->trapframe->epc = 0;      // user program counter
   p->trapframe->sp = PGSIZE;  // user stack pointer
@@ -284,6 +303,10 @@ growproc(int n)
 
   sz = p->sz;
   if(n > 0){
+    // Cannot exceed PLIC
+    if (PGROUNDUP(sz + n) >= PLIC){
+      return -1;
+    }
     if((sz = uvmalloc(p->pagetable, sz, sz + n)) == 0) {
       return -1;
     }
@@ -291,6 +314,9 @@ growproc(int n)
     sz = uvmdealloc(p->pagetable, sz, sz + n);
   }
   p->sz = sz;
+
+  copyuvmmap(p->pagetable, p->kpagetable, sz - n, sz);
+
   return 0;
 }
 
@@ -315,6 +341,8 @@ fork(void)
     return -1;
   }
   np->sz = p->sz;
+
+  copyuvmmap(np->pagetable, np->kpagetable, 0, np->sz);
 
   np->parent = p;
 
