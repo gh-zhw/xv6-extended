@@ -121,6 +121,7 @@ panic(char *s)
   printf("panic: ");
   printf(s);
   printf("\n");
+  backtrace();
   panicked = 1; // freeze uart output from other CPUs
   for(;;)
     ;
@@ -131,4 +132,22 @@ printfinit(void)
 {
   initlock(&pr.lock, "pr");
   pr.locking = 1;
+}
+
+void
+backtrace(void)
+{
+  printf("backtrace:\n");
+  // Get current fp that points to top of current stack frame.
+  uint64 fp = r_fp();
+  // printf("page down: %p\n", PGROUNDDOWN(fp));
+  // printf("page up: %p\n", PGROUNDUP(fp));
+  uint64 pgup = PGROUNDUP(fp);
+  while (fp < pgup) {
+    // address of "return address": fp - 8
+    printf("%p\n", *((uint64 *)(fp - 8)) - 4);
+    // previous fp
+    fp = *((uint64 *)(fp - 16));
+  }
+  // printf("%p\n", fp);  // fp = pgup
 }
