@@ -65,6 +65,29 @@ usertrap(void)
     intr_on();
 
     syscall();
+  } else if (r_scause() == 13 || r_scause() == 15) {
+    // page fault
+    // printf("page fault!\n");
+    uint64 pf_va = r_stval();  // virtual address of page fault
+    if (PGROUNDUP(p->trapframe->sp) - 1 >= pf_va || pf_va > p->sz) {
+      // Virtual address of page fault exceeds p->sz or is in .
+      p->killed = 1;
+    } else {
+      // 1. kalloc() allocate PGSIZE physical memory.
+      char *mem = kalloc();
+      if (mem == 0)
+        p->killed = 1;
+      // printf("kalloc() done\n");
+      memset(mem, 0, PGSIZE);
+      // 2. mappages() create PTES for allocated pages.
+      if(mappages(p->pagetable, PGROUNDDOWN(pf_va), PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R|PTE_U) != 0){
+        kfree(mem);
+        p->killed = 1;
+      }
+      // printf("mappages() done\n");
+      // vmprint(p->pagetable);
+    }
+    
   } else if((which_dev = devintr()) != 0){
     // ok
   } else {
