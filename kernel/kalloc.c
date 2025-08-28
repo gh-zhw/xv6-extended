@@ -14,6 +14,12 @@ void freerange(void *pa_start, void *pa_end);
 extern char end[]; // first address after kernel.
                    // defined by kernel.ld.
 
+
+#define PGMAXNUM (PHYSTOP / PGSIZE)
+uint ref_cnt[PGMAXNUM];
+
+struct spinlock rclock;
+
 struct run {
   struct run *next;
 };
@@ -23,10 +29,23 @@ struct {
   struct run *freelist;
 } kmem;
 
+void initrc(uint i) {
+  ref_cnt[i] = 1;
+}
+
+void addrc(uint i) {
+  ref_cnt[i]++;
+}
+
+void subrc(uint i) {
+  ref_cnt[i]--;
+}
+
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
+  initlock(&rclock, "refcnt");
   freerange(end, (void*)PHYSTOP);
 }
 
@@ -51,15 +70,25 @@ kfree(void *pa)
   if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
 
-  // Fill with junk to catch dangling refs.
-  memset(pa, 1, PGSIZE);
+  uint mem_i = (uint64)pa / PGSIZE;
 
-  r = (struct run*)pa;
+  acquire(&rclock);
+  if (ref_cnt[mem_i] > 0)
+    subrc(mem_i);
+  if (ref_cnt[mem_i] == 0) {
+    release(&rclock);
+    // Fill with junk to catch dangling refs.
+    memset(pa, 1, PGSIZE);
 
-  acquire(&kmem.lock);
-  r->next = kmem.freelist;
-  kmem.freelist = r;
-  release(&kmem.lock);
+    r = (struct run*)pa;
+
+    acquire(&kmem.lock);
+    r->next = kmem.freelist;
+    kmem.freelist = r;
+    release(&kmem.lock);
+  } else {
+    release(&rclock);
+  }
 }
 
 // Allocate one 4096-byte page of physical memory.
@@ -76,7 +105,13 @@ kalloc(void)
     kmem.freelist = r->next;
   release(&kmem.lock);
 
-  if(r)
+  if(r) {
     memset((char*)r, 5, PGSIZE); // fill with junk
+    uint mem_i = (uint64)r / PGSIZE;
+    acquire(&rclock);
+    initrc(mem_i);
+    release(&rclock);
+  }
+
   return (void*)r;
 }

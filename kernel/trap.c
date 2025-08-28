@@ -65,6 +65,42 @@ usertrap(void)
     intr_on();
 
     syscall();
+  } else if (r_scause() == 13 || r_scause() == 15) {
+    // page fault
+    uint64 va;
+    pte_t *pte;
+    uint64 pa;
+    uint flags;
+    char * mem;
+
+    // Get virtual address of page fault.
+    va = PGROUNDDOWN(r_stval());
+    if (va < p->sz && (pte = walk(p->pagetable, va, 0)) != 0 && (*pte & PTE_V) != 0) {
+      // The page is a COW page.
+      if ((*pte) & PTE_COW) {
+        // Get physical address.
+        pa = PTE2PA(*pte);
+        flags = PTE_FLAGS(*pte);
+        // Allocate new physical memory and copy old memory to it.
+        if((mem = kalloc()) != 0) {
+          memmove(mem, (char*)pa, PGSIZE);
+          // Set PTE_W.
+          flags |= PTE_W;
+          flags &= ~PTE_COW;
+          // Map mem to va.
+          uvmunmap(p->pagetable, va, 1, 0);
+          if(mappages(p->pagetable, va, PGSIZE, (uint64)mem, flags) != 0){
+            kfree((void*)mem);
+            p->killed = 1;
+          }else
+            kfree((void*)pa);
+        }
+        else
+          p->killed = 1;
+      } else
+        p->killed = 1;
+    } else
+      p->killed = 1;
   } else if((which_dev = devintr()) != 0){
     // ok
   } else {

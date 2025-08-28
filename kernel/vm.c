@@ -15,6 +15,9 @@ extern char etext[];  // kernel.ld sets this to end of kernel code.
 
 extern char trampoline[]; // trampoline.S
 
+extern struct spinlock rclock;
+extern void addrc(int);
+
 /*
  * create a direct-map page table for the kernel.
  */
@@ -186,7 +189,8 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 npages, int do_free)
       panic("uvmunmap: not mapped");
     if(PTE_FLAGS(*pte) == PTE_V)
       panic("uvmunmap: not a leaf");
-    if(do_free){
+
+    if(do_free) {
       uint64 pa = PTE2PA(*pte);
       kfree((void*)pa);
     }
@@ -311,7 +315,6 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
   pte_t *pte;
   uint64 pa, i;
   uint flags;
-  char *mem;
 
   for(i = 0; i < sz; i += PGSIZE){
     if((pte = walk(old, i, 0)) == 0)
@@ -320,13 +323,23 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
       panic("uvmcopy: page not present");
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-      kfree(mem);
+
+    // if((mem = kalloc()) == 0)
+    //   goto err;
+    // memmove(mem, (char*)pa, PGSIZE);
+
+    // Copy On Write
+    (*pte) &= ~PTE_W;  // clear PTE_W for parent
+    flags &= ~PTE_W;  // clear PTE_W for child
+    (*pte) |= PTE_COW;  // set PTE_COW for parent
+    flags |= PTE_COW;  // set PTE_COW for child
+    if(mappages(new, i, PGSIZE, (uint64)pa, flags) != 0){
       goto err;
     }
+    uint mem_i = (uint64)pa / PGSIZE;
+    acquire(&rclock);
+    addrc(mem_i);
+    release(&rclock);
   }
   return 0;
 
@@ -355,10 +368,42 @@ int
 copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 {
   uint64 n, va0, pa0;
+  pte_t *pte;
+  uint flags;
+  char * mem;
 
   while(len > 0){
     va0 = PGROUNDDOWN(dstva);
-    pa0 = walkaddr(pagetable, va0);
+    if (va0 >= MAXVA)
+      return -1;
+
+    pte = walk(pagetable, va0, 0);
+    if(pte == 0 || (*pte & PTE_V) == 0)
+      return -1;
+    // Get physical address.
+    pa0 = PTE2PA(*pte);
+    // The page is a COW page.
+    if ((*pte) & PTE_COW) {
+      flags = PTE_FLAGS(*pte);
+      // Allocate new physical memory and copy old memory to it.
+      if((mem = kalloc()) != 0) {
+        memmove(mem, (char*)pa0, PGSIZE);
+        // Set PTE_W.
+        flags |= PTE_W;
+        flags &= ~PTE_COW;
+        // Map mem to va.
+        uvmunmap(pagetable, va0, 1, 0);
+        if(mappages(pagetable, va0, PGSIZE, (uint64)mem, flags) != 0){
+          kfree((void*)mem);
+          *pte |= PTE_V;
+          return -1;
+        }else {
+          kfree((void*)pa0);
+          pa0 = (uint64)mem;
+        }
+      }
+    }
+
     if(pa0 == 0)
       return -1;
     n = PGSIZE - (dstva - va0);
